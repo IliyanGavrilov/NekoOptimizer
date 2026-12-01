@@ -1745,7 +1745,7 @@ def picker_groups(
     supplies each cat's banner names; left out, they're looked up in one go. ``debuts``
     (live_run_debuts) names the units each run brings to the game for the first time,
     called out on every run's row, past ones included. ``pools`` (the committed gacha
-    pools) decide which wished-for cats a live or upcoming run can drop. Returns
+    pools) decide which wished-for cats each run can drop. Returns
     ``[(label, [PickerRow, ...])]``."""
     today = today or date.today()
 
@@ -1774,30 +1774,39 @@ def picker_groups(
         cats_here = _by_rarity(by_name.get(name, []), reverse=True) if with_cats else []
         return PickerRow(name, title or name, dates, cats_here, new)
 
-    def run_row(event, start, end, with_cats=True):
-        new = debuts.get(event.event_id, ())
-        base = row(event.name, Run(start, end), titles.get(event.pool_id, ""), with_cats, new)
-        base = base._replace(rates=run_rates(event), pool=event.pool_id)
-        if end < today:
-            return base
-
-        # The run's own pool, not the banner name's cats: reruns share a name, and a
-        # later run's new cat can't drop on this one. Rares and super rares drop from
-        # nearly every banner, so only the ubers name a banner worth calling out.
-        pool = set(pools.get(event.pool_id, ()))
-        wanted = sorted(
-            cat.name
-            for cat in by_name.get(event.name, ())
+    # Rares and super rares drop from nearly every banner, so only the ubers name a banner
+    # worth calling out.
+    wished = {
+        name: [
+            cat
+            for cat in cats_here
             if getattr(cat, "wanted", False)
             and not getattr(cat, "owned", False)
             and cat.rarity in _BANNER_RARITIES
             and cat.unit is not None
-            and cat.unit.unit_id in pool
-        )
+        ]
+        for name, cats_here in by_name.items()
+    }
+
+    def wanted_on(event):
+        # The run's own pool, not the banner name's cats: reruns share a name, and a
+        # later run's new cat can't drop on this one.
+        cats_here = wished.get(event.name)
+        if not cats_here:
+            return []
+        pool = set(pools.get(event.pool_id, ()))
+        return sorted(cat.name for cat in cats_here if cat.unit.unit_id in pool)
+
+    def run_row(event, start, end, with_cats=True):
+        new = debuts.get(event.event_id, ())
+        base = row(event.name, Run(start, end), titles.get(event.pool_id, ""), with_cats, new)
+        base = base._replace(rates=run_rates(event), pool=event.pool_id, wanted=wanted_on(event))
+        if end < today:
+            return base
+
         return base._replace(
             pills=run_pills(event),
             capsule=banner_currencies([event.name]).get(event.name, ""),
-            wanted=wanted,
             left=time_left(start, end, today),
             span=Run(start, end).short,
             ending=start <= today and (end - today).days <= 1,
@@ -3324,13 +3333,10 @@ def unit_match_report() -> tuple[dict[str, int], list[str]]:
 
 
 def import_units(records: Iterable[Mapping]) -> int:
-    """Upsert the canonical catalogue from units.json records; return the new-unit count.
-    New gacha units are starred for every player who opted into auto-wishlisting - unless
-    this is the region's first import, where every unit is "new"."""
-    seeded = Unit.objects.exists()
-    created = []
+    """Upsert the canonical catalogue from units.json records; return the new-unit count."""
+    created = 0
     for record in records:
-        unit, was_created = Unit.objects.update_or_create(
+        _unit, was_created = Unit.objects.update_or_create(
             unit_id=record["id"],
             defaults={
                 "name": record["name"],
@@ -3339,20 +3345,44 @@ def import_units(records: Iterable[Mapping]) -> int:
                 "set_name": record.get("set", ""),
             },
         )
-        if was_created:
-            created.append(unit)
+        created += was_created
     bump_catalogue()
 
-    gacha = [unit for unit in created if unit.rarity in GACHA_RARITIES]
-    if seeded and gacha:
-        through = Profile.wanted.through
-        opted = Profile.objects.filter(auto_wishlist=True).values_list("pk", flat=True)
-        through.objects.bulk_create(
-            [through(profile_id=pk, unit=unit) for pk in opted for unit in gacha],
-            ignore_conflicts=True,
-        )
+    return created
 
-    return len(created)
+
+def auto_wishlist(profile_pks: Iterable[int], unit_pks: Iterable[int]) -> None:
+    """Star ``unit_pks`` for each of ``profile_pks``, skipping the units a player owns."""
+    unit_pks = list(unit_pks)
+    owned = set(
+        Profile.owned.through.objects.filter(unit_id__in=unit_pks).values_list(
+            "profile_id", "unit_id"
+        )
+    )
+    through = Profile.wanted.through
+    through.objects.bulk_create(
+        [
+            through(profile_id=profile, unit_id=unit)
+            for profile in profile_pks
+            for unit in unit_pks
+            if (profile, unit) not in owned
+        ],
+        ignore_conflicts=True,
+    )
+
+
+def new_cat_units(today: date | None = None) -> models.QuerySet[Unit]:
+    """The units debuting on a live or upcoming run - the cats new to the game right now."""
+    today = today or date.today()
+    debuts = live_run_debuts()
+    names = {
+        name
+        for event in load_events()
+        if event.end >= today
+        for name in debuts.get(event.event_id, ())
+    }
+
+    return Unit.objects.filter(name__in=names)
 
 
 COLLECTION_FORMAT = 1
@@ -3589,9 +3619,12 @@ def import_cats(
     dates: Mapping[str, tuple[date, date]] | None = None,
 ) -> int:
     """Add rolled cats and their banner membership to the catalogue; return new-cat count.
-    Written in bulk: a region's schedule rolls ~200k pulls, and a few queries per pull
-    take hours against a remote database."""
+    A gacha cat the schedule rolls for the first time is new to the game, so it lands on
+    every auto-wishlisting player's wishlist - unless this is the region's first import,
+    where every cat is "new". Written in bulk: a region's schedule rolls ~200k pulls, and
+    a few queries per pull take hours against a remote database."""
     dates = dates or {}
+    seeded = Cat.objects.exists()
     members = {
         name: {pull.cat for pull in (*rolls.pulls, *rolls.guaranteed)}
         for name, rolls in banners.items()
@@ -3639,6 +3672,10 @@ def import_cats(
         [link(banner_id=b, cat_id=c) for b, c in pairs - linked], batch_size=_BATCH
     )
     bump_catalogue()
+
+    if seeded:
+        fans = Profile.objects.filter(auto_wishlist=True).values_list("pk", flat=True)
+        auto_wishlist(fans, {cats[cat.name].unit_id for cat in new if cat.rarity in GACHA_RARITIES})
 
     return len(new)
 

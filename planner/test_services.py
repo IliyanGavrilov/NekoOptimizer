@@ -2324,6 +2324,17 @@ def test_picker_groups_list_wanted_cats_only_from_the_runs_own_pool():
 
 
 @pytest.mark.django_db
+def test_picker_groups_list_wanted_cats_on_past_runs_too():
+    events = [_run(date(2026, 6, 1), date(2026, 6, 5), 1, "Fest!")]
+    unit = Unit.objects.create(unit_id=10, name="Kasli")
+    cat = Cat.objects.create(name="Kasli", rarity="Uber Super Rare", unit=unit)
+    cat.banners.add(Banner.objects.create(name="Fest!"))
+    cat.wanted, cat.owned = True, False
+    groups = dict(picker_groups([cat], today=date(2026, 7, 1), events=events, pools={1: [10]}))
+    assert groups["Past"][0].wanted == ["Kasli"]
+
+
+@pytest.mark.django_db
 def test_picker_groups_leave_rares_out_of_a_runs_wanted_cats():
     today = date(2026, 7, 1)
     events = [_run(date(2026, 7, 1), date(2026, 7, 5), 1, "Fest!")]
