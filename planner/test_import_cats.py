@@ -5,7 +5,7 @@ from django.core.management import call_command
 
 from neko.models import BannerRolls, Rarity, TrackPull
 from neko.roller import RollResult
-from planner.models import Banner, Cat, Unit
+from planner.models import Banner, Cat, Profile, Unit
 from planner.services import import_cats
 
 U = Rarity.UBER_SUPER_RARE
@@ -77,6 +77,31 @@ def test_import_links_cat_to_its_unit():
 def test_import_gives_an_uncatalogued_cat_a_provisional_unit():
     import_cats(banners(x=[TrackPull(1, "A", "Nezuko Kamado", U)]))
     assert Cat.objects.get(name="Nezuko Kamado").unit.canonical is False
+
+
+@pytest.mark.django_db
+def test_newly_scheduled_gacha_cat_lands_on_opted_in_wishlists():
+    import_cats(banners(x=[TrackPull(1, "A", "Bahamut", U)]))
+    fan, other = Profile.objects.create(auto_wishlist=True), Profile.objects.create()
+    import_cats(banners(x=[TrackPull(1, "A", "Hare of Inaba", U)]))
+    assert list(fan.wanted.values_list("name", flat=True)) == ["Hare of Inaba"]
+    assert not other.wanted.exists()
+
+
+@pytest.mark.django_db
+def test_new_cat_already_owned_stays_off_the_wishlist():
+    import_cats(banners(x=[TrackPull(1, "A", "Bahamut", U)]))
+    fan = Profile.objects.create(auto_wishlist=True)
+    fan.owned.add(Unit.objects.create(unit_id=877, name="Hare of Inaba"))
+    import_cats(banners(x=[TrackPull(1, "A", "Hare of Inaba", U)]))
+    assert not fan.wanted.exists()
+
+
+@pytest.mark.django_db
+def test_first_import_wishlists_nothing():
+    fan = Profile.objects.create(auto_wishlist=True)
+    import_cats(banners(x=[TrackPull(1, "A", "Bahamut", U)]))
+    assert not fan.wanted.exists()
 
 
 @pytest.mark.django_db

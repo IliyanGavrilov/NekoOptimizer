@@ -116,6 +116,15 @@ def test_auto_wishlist_switch_saves_the_choice(client, profile):
 
 
 @pytest.mark.django_db
+def test_auto_wishlist_switch_stars_the_new_cats_you_dont_own(client, profile, monkeypatch):
+    unit("Hare of Inaba")
+    profile.owned.add(unit("Squire Luno"))
+    monkeypatch.setattr("planner.views.new_cat_units", lambda: Unit.objects.all())
+    client.post("/collection/auto-wishlist/", {"on": "1"})
+    assert marked(profile, "wanted") == {"Hare of Inaba"}
+
+
+@pytest.mark.django_db
 def test_toggle_leaves_another_visitors_collection_alone(client, profile):
     u = unit("Bahamut")
     other = Profile.objects.create()

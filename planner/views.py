@@ -1,4 +1,5 @@
 import json
+import zlib
 from copy import copy
 from dataclasses import asdict, dataclass
 from datetime import date
@@ -65,6 +66,7 @@ from planner.services import (
     RARITY_ORDER,
     SUBSET_TARGET_LIMIT,
     apply_guide,
+    auto_wishlist,
     banner_currencies,
     banner_debuts,
     banner_titles,
@@ -88,6 +90,7 @@ from planner.services import (
     guide_units,
     import_collection,
     live_run_debuts,
+    new_cat_units,
     normal_banner_choices,
     normal_budgets,
     normal_item_options,
@@ -173,6 +176,8 @@ def planner(request):
     # the panel folds those into one line under the rest.
     capsules_only = [name for name, _, runs in wishlist if all(row.capsule for row, _ in runs)]
 
+    wished = ",".join(sorted(str(cat.unit_id) for cat in cats if cat.wanted and not cat.owned))
+
     saved = Seed.saved(request.profile)
     context = {
         # 0 is xorshift's fixed point - every pull alike - so a saved 0 shows as no seed.
@@ -180,9 +185,12 @@ def planner(request):
         "saved_seed": saved,
         "target_groups": groups,
         "past_count": past_count,
-        # The Past rows' address names what they depend on - the catalogue, the day and
-        # the language - so the browser can keep them until one of those moves.
-        "past_key": f"{catalogue_version()}-{date.today().isoformat()}-{get_language()}",
+        # The Past rows' address names what they depend on - the catalogue, the day, the
+        # language and the wishlist - so the browser can keep them until one of those moves.
+        "past_key": (
+            f"{catalogue_version()}-{date.today().isoformat()}-{get_language()}"
+            f"-{zlib.crc32(wished.encode()):x}"
+        ),
         "target_flat": target_flat,
         "wishlist_soon": [cat for cat in wishlist if cat[0] not in capsules_only],
         "wishlist_capsules_only": capsules_only,
@@ -1330,10 +1338,14 @@ def sitemap(request):
 
 def robots(request):
     """Crawl the pages, not the admin or the endpoints behind them, and say where the
-    sitemap is."""
-    blocked = ["/admin/"]
+    sitemap is. A query string only carries a page's state (seed, columns) or an
+    endpoint's arguments, so those URLs stay uncrawled - all but the translation script
+    every page loads with one."""
+    blocked = ["/admin/", "/*?"]
     blocked += [region_path(reverse(name), code) for code in CODES for name in CRAWL_BLOCKED]
-    rules = "".join(f"Disallow: {path}\n" for path in blocked)
+    allowed = [region_path(reverse("javascript_catalog"), code) for code in CODES]
+    rules = "".join(f"Allow: {path}\n" for path in allowed)
+    rules += "".join(f"Disallow: {path}\n" for path in blocked)
     sitemap_url = f"{settings.SITE_URL}{reverse('sitemap')}"
     body = f"User-agent: *\n{rules}\nSitemap: {sitemap_url}\n"
 
@@ -1676,10 +1688,13 @@ def collection_toggle(request):
 
 @require_POST
 def collection_auto_wishlist(request):
-    """Turn auto-wishlisting of newly released gacha cats on or off."""
+    """Turn auto-wishlisting of newly released gacha cats on or off; on also stars the
+    cats new right now."""
     profile = owner(request)
     profile.auto_wishlist = request.POST.get("on") == "1"
     profile.save(update_fields=["auto_wishlist"])
+    if profile.auto_wishlist:
+        auto_wishlist([profile.pk], new_cat_units().values_list("pk", flat=True))
 
     return JsonResponse({"auto_wishlist": profile.auto_wishlist})
 

@@ -125,6 +125,12 @@ def test_robots_blocks_an_endpoint_under_every_region_prefix(client):
     )
 
 
+def test_robots_blocks_query_strings_but_keeps_the_translation_script(client):
+    body = client.get("/robots.txt").content.decode()
+    assert "Disallow: /*?" in body
+    assert "Allow: /jp/jsi18n/" in body
+
+
 @pytest.mark.django_db
 def test_robots_blocks_no_page_in_the_sitemap(client, tiers):
     pages = re.findall(r"<loc>https://neko\.example(.*?)</loc>", client.get("/sitemap.xml").text)
