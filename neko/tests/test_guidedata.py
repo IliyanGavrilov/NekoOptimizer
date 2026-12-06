@@ -1,3 +1,8 @@
+import json
+
+import pytest
+
+from neko import guidedata
 from neko.guidedata import parse_guide, resolve_names
 
 # The page shape that matters: a preamble full of = characters before the tabber,
@@ -48,3 +53,20 @@ def test_resolve_normalizes_spelling_differences():
 def test_resolve_drops_duplicate_entries():
     ids, _ = resolve_names(["Cat", "Cat"], _RECORDS)
     assert ids == [0]
+
+
+def _wiki(monkeypatch, tmp_path, wikitext):
+    target = tmp_path / "guide_order.json"
+    monkeypatch.setattr(guidedata, "GUIDE_PATH", target)
+    monkeypatch.setattr(
+        guidedata, "_get", lambda url, agent: json.dumps({"parse": {"wikitext": wikitext}})
+    )
+    monkeypatch.setattr(guidedata, "load_records", lambda region: [])
+    return target
+
+
+def test_refresh_keeps_the_committed_file_when_the_page_has_no_tabs(monkeypatch, tmp_path):
+    target = _wiki(monkeypatch, tmp_path, "A rewritten page")
+    with pytest.raises(guidedata.GuideLayoutError):
+        guidedata.refresh()
+    assert not target.exists()

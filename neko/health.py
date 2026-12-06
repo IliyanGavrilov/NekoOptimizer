@@ -6,6 +6,9 @@ from datetime import date
 
 from neko.gachadata import GachaEventRow
 
+# A refresh that loses more than this share of a version's units got a partial catalogue.
+UNIT_DROP = 0.05
+
 
 def schedule_problems(region: str, events: Iterable[GachaEventRow], today: date) -> list[str]:
     """No banner running today means the schedule source stopped updating."""
@@ -13,6 +16,38 @@ def schedule_problems(region: str, events: Iterable[GachaEventRow], today: date)
         return []
 
     return [f"{region}: no banner runs today - the godfat schedule stopped updating."]
+
+
+def unit_count_problems(region: str, before: int, after: int) -> list[str]:
+    """A catalogue that shrank sharply since the last commit came from a partial file."""
+    if after >= before * (1 - UNIT_DROP):
+        return []
+
+    return [f"{region}: the catalogue fell from {before} to {after} units - a partial BCData file."]
+
+
+def title_problems(
+    region: str,
+    events: Iterable[GachaEventRow],
+    pools: Mapping[int, object],
+    titles: Mapping[int, str],
+    series: Mapping[int, int],
+    today: date,
+) -> list[str]:
+    """Live or upcoming banners with cats but neither a series nor an official title."""
+    untitled = {
+        event.pool_id: event.name
+        for event in events
+        if event.end >= today
+        and event.pool_id in pools
+        and event.pool_id not in titles
+        and event.pool_id not in series
+    }
+
+    return [
+        f"{region} pool {pool_id} has no title: {name}"
+        for pool_id, name in sorted(untitled.items())
+    ]
 
 
 def tier_problems(doc: Mapping) -> list[str]:
