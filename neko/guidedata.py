@@ -4,6 +4,8 @@
 
 import json
 import re
+import time
+import urllib.error
 from collections.abc import Iterable, Mapping
 from datetime import date
 from functools import cache
@@ -21,6 +23,11 @@ GUIDE_API = (
 # asks bots to name themselves and where to find them.
 _WIKI_AGENT = "NekoOptimizer/1.0 (+https://github.com/IliyanGavrilov/NekoOptimizer)"
 GUIDE_PATH = Path(__file__).parent / "data" / "guide_order.json"
+# The wiki refuses data-centre runners most days. While units are missing from the guide,
+# a refused fetch waits and tries again before giving up.
+_REFUSED_WAIT = 300  # seconds between attempts
+# Unreleased units carry their file name ("730_1", "771-1") until they get one.
+_PLACEHOLDER = re.compile(r"\d+[-_]\d+")
 
 # The page's tabber labels onto our region codes.
 _REGIONS = {
@@ -88,13 +95,35 @@ class GuideLayoutError(ValueError):
     """The wiki's Cat Guide page parsed to nothing usable."""
 
 
-def refresh() -> dict[str, tuple[int, list[str]]]:
+def missing_units(guide: Mapping, records: Iterable[Mapping]) -> list[str]:
+    """Named units newer than the newest the committed guide lists: the ones the site
+    can't place until the wiki adds them."""
+    newest = max((unit_id for order in guide["regions"].values() for unit_id in order), default=-1)
+    return [
+        record["name"]
+        for record in records
+        if record["id"] > newest and not _PLACEHOLDER.fullmatch(record["name"])
+    ]
+
+
+def _wikitext(attempts: int) -> str:
+    """The guide page's wikitext, trying up to *attempts* times while the wiki refuses."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return json.loads(_get(GUIDE_API, _WIKI_AGENT))["parse"]["wikitext"]
+        except urllib.error.HTTPError as error:
+            if error.code != 403 or attempt == attempts:
+                raise
+        time.sleep(_REFUSED_WAIT)
+
+
+def refresh(attempts: int = 1) -> dict[str, tuple[int, list[str]]]:
     """Rebuild guide_order.json from the wiki; returns each region's resolved count
     and the names that didn't match (for alias curation). Every tab of the page names
     its units in English - only the ORDER is per region - so they all resolve against
     the English catalogue, and the unit ids that come out are version-independent. An
     empty parse fails the refresh and keeps the committed file."""
-    wikitext = json.loads(_get(GUIDE_API, _WIKI_AGENT))["parse"]["wikitext"]
+    wikitext = _wikitext(attempts)
     regions = parse_guide(wikitext)
     if not regions:
         raise GuideLayoutError("The Cat Guide page has no order tabs: the wiki layout changed.")
