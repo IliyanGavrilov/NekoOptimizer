@@ -233,3 +233,4 @@ graphify-out/
 .vscode/
 # The site's compiled translations ship with it (the deploy has no msgfmt).
 !planner/locale/**/*.mo
+node_modules/

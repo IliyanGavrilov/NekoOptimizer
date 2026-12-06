@@ -32,3 +32,4 @@ planner/reference_urls.py
 
 # Deploy tooling for the cluster, not part of the app.
 k8s
+eslint.config.mjs

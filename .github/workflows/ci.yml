@@ -30,6 +30,34 @@ jobs:
       - name: Format
         run: ruff format --check neko/ planner/
 
+  # Every workflow, and the shell in its run: steps (shellcheck), checked before it runs.
+  actionlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Lint the workflows
+        uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
+        with:
+          args: -color
+
+  # The site's scripts. ESLint is installed here, pinned, rather than through a package.json
+  # that would make Vercel build the site as a Node project.
+  eslint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Install ESLint
+        run: npm install --no-save --no-package-lock --no-audit --no-fund eslint@10.16.0 @eslint/js@10.0.1 globals@17.15.0
+
+      - name: Lint the scripts
+        run: npx eslint planner/static/planner
+
   django:
     runs-on: ubuntu-latest
     steps:
@@ -140,7 +168,7 @@ jobs:
   # when one fails - a skipped required check would count as passing.)
   check:
     if: always()
-    needs: [lint, django, tests, wasm]
+    needs: [lint, actionlint, eslint, django, tests, wasm]
     runs-on: ubuntu-latest
     steps:
       - name: Every CI job passed
