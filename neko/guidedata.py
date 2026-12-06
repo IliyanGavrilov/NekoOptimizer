@@ -51,6 +51,8 @@ def _key(name: str) -> str:
 def parse_guide(wikitext: str) -> dict[str, list[str]]:
     """Region code to its ordered unit names from the page's tabber sections."""
     labels = [(match.start(), match.group(1)) for match in _TAB_LABEL.finditer(wikitext)]
+    if not labels:
+        return {}
     bounds = [start for start, _ in labels[1:]] + [len(wikitext)]
 
     regions = {}
@@ -82,18 +84,27 @@ def resolve_names(
     return ids, unmatched
 
 
+class GuideLayoutError(ValueError):
+    """The wiki's Cat Guide page parsed to nothing usable."""
+
+
 def refresh() -> dict[str, tuple[int, list[str]]]:
     """Rebuild guide_order.json from the wiki; returns each region's resolved count
     and the names that didn't match (for alias curation). Every tab of the page names
     its units in English - only the ORDER is per region - so they all resolve against
-    the English catalogue, and the unit ids that come out are version-independent."""
+    the English catalogue, and the unit ids that come out are version-independent. An
+    empty parse fails the refresh and keeps the committed file."""
     wikitext = json.loads(_get(GUIDE_API, _WIKI_AGENT))["parse"]["wikitext"]
     regions = parse_guide(wikitext)
+    if not regions:
+        raise GuideLayoutError("The Cat Guide page has no order tabs: the wiki layout changed.")
     records = load_records(DEFAULT_REGION)
 
     resolved, report = {}, {}
     for region, names in sorted(regions.items()):
         ids, unmatched = resolve_names(names, records)
+        if not ids:
+            raise GuideLayoutError(f"{region}: the Cat Guide order resolved no units.")
         resolved[region] = ids
         report[region] = (len(ids), unmatched)
 
