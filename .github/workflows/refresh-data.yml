@@ -25,6 +25,7 @@ jobs:
       changed: ${{ steps.diff.outputs.changed }}
       unshipped: ${{ steps.pools.outputs.unshipped }}
       problems: ${{ steps.sources.outputs.problems }}
+      versions: ${{ steps.catalogues.outputs.versions }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -38,17 +39,20 @@ jobs:
 
       # One tarball per version feeds all four BCData-backed commands.
       - name: Fetch catalogues and schedules
+        id: catalogues
         run: |
           curl -sSfL https://git.battlecatsmodding.org/fieryhenry/BCData/raw/metadata.json -o "$RUNNER_TEMP/metadata.json"
           for region in en jp tw kr; do
             version=$(python -c 'import json, sys; from neko.bcdata import latest_version; print(latest_version(json.load(open(sys.argv[1])), sys.argv[2]))' "$RUNNER_TEMP/metadata.json" "$region")
             url=$(python -c 'import json, sys; from neko.bcdata import release_url; m = json.load(open(sys.argv[1])); print(release_url(m, sys.argv[3], sys.argv[2]))' "$RUNNER_TEMP/metadata.json" "$region" "$version")
             curl -sSfL "$url" -o "$RUNNER_TEMP/$region.tar.xz"
+            versions="$versions $region=$version"
             python manage.py fetch_units --region "$region" --tarball "$RUNNER_TEMP/$region.tar.xz" --game-version "$version"
             for command in fetch_gamedata fetch_stats fetch_gacha; do
               python manage.py "$command" --region "$region" --tarball "$RUNNER_TEMP/$region.tar.xz"
             done
           done
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
 
       # Each scrapes a community site that may turn a runner away; the day's data still
       # lands, and one refusing doesn't skip the other.
@@ -224,3 +228,44 @@ jobs:
           else
             gh issue create --title "Data source problems" --body "$body"
           fi
+
+  # The end-to-end check: whatever broke on the way (change detection, the data pull
+  # request, a merge that never happened), main must end the run on the game versions
+  # BCData serves. Keeps one open issue while it doesn't, and closes it once it does.
+  behind:
+    needs: [fetch, publish]
+    if: always() && needs.fetch.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSIONS: ${{ needs.fetch.outputs.versions }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - run: |
+          lag=""
+          for pair in $VERSIONS; do
+            region=${pair%%=*} served=${pair#*=}
+            committed=$(cat "neko/data/$region/game_version.txt" 2>/dev/null || echo none)
+            [ "$committed" = "$served" ] || lag="$lag$region: main has $committed, BCData serves $served"$'\n'
+          done
+          issue=$(gh issue list --state open --search "Game data is behind the game in:title" --json number -q '.[0].number')
+          if [ -z "$lag" ]; then
+            [ -z "$issue" ] || gh issue close "$issue" --comment "Main is on the served game versions again: $RUN"
+            exit 0
+          fi
+          body=$(printf 'The refresh ended with main behind the game versions BCData serves, so new units and forms are missing from the site: %s\n\n```\n%s```' "$RUN" "$lag")
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "Game data is behind the game" --body "$body"
+          fi
+          echo "::error::Main is behind the served game versions."
+          exit 1
