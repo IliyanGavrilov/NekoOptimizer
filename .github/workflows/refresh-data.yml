@@ -91,7 +91,10 @@ jobs:
 
       - name: Look for changes
         id: diff
-        run: echo "changed=$(python .github/scripts/data_changed.py)" >> "$GITHUB_OUTPUT"
+        # The assignment fails the step if the script crashes, instead of passing on nothing.
+        run: |
+          changed=$(python .github/scripts/data_changed.py)
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
       # The golden seed proves the roll engine still matches godfat on the new data.
       - name: Tests
