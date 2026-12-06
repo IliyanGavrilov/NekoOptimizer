@@ -195,7 +195,7 @@ jobs:
       LIST: ${{ needs.fetch.outputs.unshipped }}
     steps:
       - run: |
-          body=$(printf 'Announced banners neither BCData nor godfat has a pool for yet - the site shows them with no cats and no title:\n\n```\n%s\n```' "$LIST")
+          body=$(printf 'Announced banners neither BCData nor godfat has a pool for yet - the site shows them with no cats and no title:\n\n~~~\n%s\n~~~' "$LIST")
           issue=$(gh issue list --state open --search "Banners without a pool in:title" --json number -q '.[0].number')
           if [ -n "$issue" ]; then
             gh issue comment "$issue" --body "$body"
@@ -222,7 +222,7 @@ jobs:
             [ -z "$issue" ] || gh issue close "$issue" --comment "All sources healthy again: $RUN"
             exit 0
           fi
-          body=$(printf 'The daily refresh found sources that failed or came back empty: %s\n\n```\n%s\n```' "$RUN" "$LIST")
+          body=$(printf 'The daily refresh found sources that failed or came back empty: %s\n\n~~~\n%s\n~~~' "$RUN" "$LIST")
           if [ -n "$issue" ]; then
             gh issue comment "$issue" --body "$body"
           else
@@ -261,7 +261,7 @@ jobs:
             [ -z "$issue" ] || gh issue close "$issue" --comment "Main is on the served game versions again: $RUN"
             exit 0
           fi
-          body=$(printf 'The refresh ended with main behind the game versions BCData serves, so new units and forms are missing from the site: %s\n\n```\n%s```' "$RUN" "$lag")
+          body=$(printf 'The refresh ended with main behind the game versions BCData serves, so new units and forms are missing from the site: %s\n\n~~~\n%s~~~' "$RUN" "$lag")
           if [ -n "$issue" ]; then
             gh issue comment "$issue" --body "$body"
           else
