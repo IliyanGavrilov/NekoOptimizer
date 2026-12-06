@@ -1,9 +1,10 @@
 import json
+import urllib.error
 
 import pytest
 
 from neko import guidedata
-from neko.guidedata import parse_guide, resolve_names
+from neko.guidedata import missing_units, parse_guide, resolve_names
 
 # The page shape that matters: a preamble full of = characters before the tabber,
 # then one {{CatGuide}} call per region tab.
@@ -70,3 +71,45 @@ def test_refresh_keeps_the_committed_file_when_the_page_has_no_tabs(monkeypatch,
     with pytest.raises(guidedata.GuideLayoutError):
         guidedata.refresh()
     assert not target.exists()
+
+
+def _guide(*ids):
+    return {"regions": {"en": list(ids)}}
+
+
+def test_a_named_unit_newer_than_the_guide_is_missing():
+    records = [{"id": 5, "name": "Old Cat"}, {"id": 9, "name": "New Cat"}]
+    assert missing_units(_guide(5), records) == ["New Cat"]
+
+
+def test_an_unreleased_placeholder_is_not_missing():
+    assert missing_units(_guide(5), [{"id": 9, "name": "730_1"}, {"id": 10, "name": "771-1"}]) == []
+
+
+def test_an_older_unit_the_guide_leaves_out_is_not_missing():
+    assert missing_units(_guide(5), [{"id": 3, "name": "Masked Cat"}]) == []
+
+
+def _refusals(count):
+    """A wiki fetch that refuses *count* times, then serves a one-tab page."""
+    calls = iter(range(count + 1))
+
+    def fetch(url, agent):
+        if next(calls) < count:
+            raise urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
+        return json.dumps({"parse": {"wikitext": "x"}})
+
+    return fetch
+
+
+def test_a_refused_fetch_is_retried_when_attempts_allow(monkeypatch):
+    monkeypatch.setattr(guidedata.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(guidedata, "_get", _refusals(2))
+    assert guidedata._wikitext(attempts=3) == "x"
+
+
+def test_a_refused_fetch_gives_up_after_its_attempts(monkeypatch):
+    monkeypatch.setattr(guidedata.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(guidedata, "_get", _refusals(2))
+    with pytest.raises(urllib.error.HTTPError):
+        guidedata._wikitext(attempts=2)
