@@ -1,3 +1,6 @@
+import pytest
+
+from neko import tierdata
 from neko.tierdata import (
     CAPSULE,
     EVERYTHING,
@@ -56,6 +59,10 @@ def test_parse_reads_the_per_set_pages_hyphen_separator():
         ("SS", "Balrog", None),
         ("SS", "Lasvoss", None),
     ]
+
+
+def test_parse_reads_the_cumulative_lists_bracketed_tier():
+    assert parse_tiers("<p>[S+]: Kalisa (UF)</p>") == [("S+", "Kalisa", "UF")]
 
 
 def test_parse_drops_an_empty_tier():
@@ -172,3 +179,14 @@ def test_tier_records_order_follows_the_tier_ranking_not_input_order():
     records = _records((1, "One"), (2, "Two"))
     doc = tier_records(rows, resolution, records)
     assert [row["tier"] for row in doc["tiers"]] == ["SSS", "A"]
+
+
+def test_refresh_keeps_the_committed_file_when_the_page_parses_empty(monkeypatch, tmp_path):
+    target = tmp_path / "tiers.json"
+    monkeypatch.setattr(tierdata, "TIERS_PATH", target)
+    monkeypatch.setattr(tierdata, "_get", lambda url: b"<p>A new layout</p>")
+    monkeypatch.setattr(tierdata, "load_records", lambda: [])
+    monkeypatch.setattr(tierdata, "load_pools", lambda: {})
+    with pytest.raises(tierdata.TierLayoutError):
+        tierdata.refresh()
+    assert not target.exists()
