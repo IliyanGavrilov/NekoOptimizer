@@ -115,10 +115,22 @@ def catalogue_records(catalogue: Mapping[int, Unit]) -> list[dict]:
 
 # One region's schedule refresh pulls several hundred files from the same host in
 # sequence, so the odd read timeout or throttle reply is routine - back off and retry
-# those rather than losing the whole run to one blip.
+# those rather than losing the whole run to one blip. A throttle waits as long as the host
+# asks, or a good deal longer than a blip: GitLab meters archive downloads per minute.
 _RETRIES = 4
 _RETRY_CODES = frozenset({429, 500, 502, 503, 504})
 _BACKOFF = 3  # seconds, times the attempt number
+_THROTTLE_BACKOFF = 30  # seconds, times the attempt number
+_MAX_WAIT = 300
+
+
+def _throttle_wait(error: urllib.error.HTTPError, attempt: int) -> float:
+    """Seconds to wait before retrying a 429: its Retry-After, else a long backoff."""
+    retry_after = (error.headers or {}).get("Retry-After", "")
+    if retry_after.isdigit():
+        return min(int(retry_after), _MAX_WAIT)
+
+    return _THROTTLE_BACKOFF * attempt
 
 
 def _get(url: str, user_agent: str = "Mozilla/5.0") -> bytes:
@@ -127,17 +139,20 @@ def _get(url: str, user_agent: str = "Mozilla/5.0") -> bytes:
 
     request = urllib.request.Request(url, headers={"User-Agent": user_agent})
     for attempt in range(1, _RETRIES + 1):
+        wait = _BACKOFF * attempt
         try:
             with urllib.request.urlopen(request, timeout=60) as response:  # nosec B310
                 return response.read()
         except urllib.error.HTTPError as error:
             if attempt == _RETRIES or error.code not in _RETRY_CODES:
                 raise
+            if error.code == 429:
+                wait = _throttle_wait(error, attempt)
         except urllib.error.URLError, TimeoutError, http.client.HTTPException:
             if attempt == _RETRIES:
                 raise
 
-        time.sleep(_BACKOFF * attempt)
+        time.sleep(wait)
 
 
 def download_catalogue(region: str = DEFAULT_REGION) -> tuple[str, dict[int, Unit]]:

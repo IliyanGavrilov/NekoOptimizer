@@ -97,9 +97,9 @@ _NOISE = re.compile(
 )
 _BLOCK = re.compile(r"</?(?:p|div|br|li|tr|td|th|h[1-6]|section|article)\b[^>]*>", re.IGNORECASE)
 _TAGS = re.compile(r"<[^>]+>")
-# The cumulative list writes "SS: a, b"; the per-set pages write "SS - a, b".
+# The cumulative list writes "[SS]: a, b" (once "SS: a, b"); the per-set pages "SS - a, b".
 _ROW = re.compile(
-    rf"^({'|'.join(re.escape(t) for t in sorted(TIER_ORDER, key=len, reverse=True))})"
+    rf"^\[?({'|'.join(re.escape(t) for t in sorted(TIER_ORDER, key=len, reverse=True))})\]?"
     r"(?::| -) (.+)$"
 )
 _ENTRY = re.compile(r"(.+?)(?: \((UF|UT|T)\))?")  # T is the non-uber lists' True Form
@@ -284,10 +284,24 @@ def _document(
     )
 
 
+class TierLayoutError(ValueError):
+    """A tier-list page parsed to no rows: the site changed its layout."""
+
+
+def _rows(url: str) -> list[tuple[str, str, str | None]]:
+    """A page's tier rows; none means the parser no longer reads its layout."""
+    rows = parse_tiers(_get(url).decode("utf-8", "replace"))
+    if not rows:
+        raise TierLayoutError(f"No tier rows on {url}: the page layout changed.")
+
+    return rows
+
+
 def refresh() -> tuple[int, int, list[str]]:
     """Fetch the cumulative tier list plus every per-set list its nav links to, and
     rewrite tiers.json (network); returns the entry count, the per-set list count, and
-    the community names that didn't resolve."""
+    the community names that didn't resolve. A page that parses empty fails the refresh
+    and keeps the committed file."""
     page = _get(TIER_LIST_URL).decode("utf-8", "replace")
     records = load_records()
     eligible = eligible_units(records, load_pools())
@@ -298,13 +312,15 @@ def refresh() -> tuple[int, int, list[str]]:
     }
 
     rows = parse_tiers(page)
+    if not rows:
+        raise TierLayoutError(f"No tier rows on {TIER_LIST_URL}: the page layout changed.")
     doc, unmatched = _document(rows, records, eligible, TIER_LIST_URL)
     total = len(rows)
 
     lists = []
     for entry in discover_lists(page):
         url = SITE + entry.path
-        entry_rows = parse_tiers(_get(url).decode("utf-8", "replace"))
+        entry_rows = _rows(url)
         listed, missing = _document(entry_rows, records, scopes[entry.scope], url)
         lists.append(
             {**listed, "path": entry.path, "label": entry.label, "category": entry.category}

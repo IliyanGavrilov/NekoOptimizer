@@ -94,6 +94,27 @@ def test_a_throttled_fetch_is_retried(monkeypatch):
     assert bcdata._get("http://host/x") == b"body"
 
 
+def test_a_throttled_fetch_waits_as_long_as_the_host_asks(monkeypatch):
+    throttled = urllib.error.HTTPError(
+        "http://host/x", 429, "Too Many", {"Retry-After": "42"}, None
+    )
+    waits = []
+    monkeypatch.setattr(bcdata.time, "sleep", waits.append)
+    monkeypatch.setattr(urllib.request, "urlopen", _urlopen(throttled))
+    bcdata._get("http://host/x")
+    assert waits == [42]
+
+
+def test_a_throttled_fetch_without_retry_after_backs_off_longer_than_a_blip(monkeypatch):
+    throttled = urllib.error.HTTPError("http://host/x", 429, "Too Many", {}, None)
+    blip = TimeoutError()
+    waits = []
+    monkeypatch.setattr(bcdata.time, "sleep", waits.append)
+    monkeypatch.setattr(urllib.request, "urlopen", _urlopen(blip, throttled))
+    bcdata._get("http://host/x")
+    assert waits[1] > waits[0] * 2
+
+
 def test_a_missing_file_is_not_retried(monkeypatch):
     missing = urllib.error.HTTPError("http://host/x", 404, "Nope", {}, None)
     monkeypatch.setattr(urllib.request, "urlopen", _urlopen(missing))
