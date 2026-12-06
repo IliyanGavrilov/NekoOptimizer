@@ -21,6 +21,9 @@ def unstamped(doc):
 
 changed = git("ls-files", "--others", "--exclude-standard", "--", DATA).split()
 for name in git("diff", "--name-only", "--", DATA).split():
+    if not name.endswith(".json"):  # game_version.txt and other plain files
+        changed.append(name)
+        continue
     with open(name, encoding="utf-8") as fresh:
         now = json.load(fresh)
     if unstamped(json.loads(git("show", f"HEAD:{name}"))) != unstamped(now):
