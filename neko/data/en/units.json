@@ -1621,7 +1621,8 @@
     "forms": [
       "Kalisa",
       "Kalisa, type χ",
-      "Divine Kalisa χ"
+      "Divine Kalisa χ",
+      "Ultimate Kalisa χ"
     ],
     "set": "Cyber Academy Galaxy Gals"
   },
@@ -8141,6 +8142,26 @@
     "set": ""
   },
   {
+    "id": 857,
+    "name": "Barista Cat",
+    "rarity": "Special",
+    "forms": [
+      "Barista Cat",
+      "Silver Nyanko Ranger"
+    ],
+    "set": ""
+  },
+  {
+    "id": 858,
+    "name": "Squad Leader Cat",
+    "rarity": "Special",
+    "forms": [
+      "Squad Leader Cat",
+      "Gold Nyanko Ranger"
+    ],
+    "set": ""
+  },
+  {
     "id": 859,
     "name": "Lone Moon Lunos",
     "rarity": "Uber Super Rare",
@@ -8336,5 +8357,15 @@
       "Mega Shark vs. The White Hare"
     ],
     "set": "Ancient Heroes: Ultra Souls"
+  },
+  {
+    "id": 886,
+    "name": "Eternis the Voyager",
+    "rarity": "Uber Super Rare",
+    "forms": [
+      "Eternis the Voyager",
+      "Eternis the Truthseeker"
+    ],
+    "set": ""
   }
 ]
