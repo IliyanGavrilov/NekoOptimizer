@@ -1,6 +1,6 @@
 name: Refresh game data
 
-# Once a day: re-fetch every version's catalogue, schedule and tier lists, and when any
+# Once a day, and whenever watch-sources.yml sees a source publish: re-fetch every version's catalogue, schedule and tier lists, and when any
 # committed data changed, merge it through a pull request (Vercel redeploys on the merge,
 # import-data.yml loads it into the live database). A day that brings nothing new ends
 # after the fetch. Fetching parses third-party data with a read-only token, only
