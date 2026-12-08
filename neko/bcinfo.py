@@ -4,6 +4,7 @@
 
 import csv
 import io
+import re
 from collections.abc import Mapping
 from dataclasses import replace
 
@@ -12,9 +13,23 @@ from neko.catalogue import RARITY_BY_CODE, Unit, form_names
 
 _DATA = "https://raw.githubusercontent.com/battlecatsinfo/battlecatsinfo.github.io/master/data"
 
+# What tcat.tsv shows for a form the game hasn't named yet: the 1-based unit id and form.
+_UNNAMED = re.compile(r"\d+_\d+")
+
 
 def _rows(text: str) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE))
+
+
+def _forms(cell: str) -> tuple[str, ...]:
+    """A tcat.tsv cell's form names, up to the first one the game hasn't named yet."""
+    names = []
+    for name in cell.split("|"):
+        if _UNNAMED.fullmatch(name.strip()):
+            break
+        names.append(name)
+
+    return form_names(names)
 
 
 def parse_units(cat_text: str, names_text: str, region: str) -> dict[int, Unit]:
@@ -22,7 +37,7 @@ def parse_units(cat_text: str, names_text: str, region: str) -> dict[int, Unit]:
     (a column per version). A unit the version hasn't released has no name there."""
     units = {}
     for unit_id, (row, names) in enumerate(zip(_rows(cat_text), _rows(names_text), strict=True)):
-        forms = form_names(names[region].split("|"))
+        forms = _forms(names[region])
         rarity = RARITY_BY_CODE.get(int(row["rarity"]))
         if forms and rarity is not None:
             units[unit_id] = Unit(unit_id, forms, rarity)
@@ -54,7 +69,7 @@ def parse_evolve(cat_text: str, names_text: str, region: str) -> dict[int, dict]
     an evolution one version got first stays out of the others."""
     evolves = {}
     for unit_id, (row, names) in enumerate(zip(_rows(cat_text), _rows(names_text), strict=True)):
-        named = len(form_names(names[region].split("|")))
+        named = len(_forms(names[region]))
         forms = {
             key: _form_cost(row[column]) if row[column] and named >= nth else None
             for key, column, nth in _EVOLUTIONS

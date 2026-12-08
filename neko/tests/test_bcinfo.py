@@ -15,6 +15,16 @@ def test_a_unit_gets_its_versions_form_names():
     assert parse_units(CAT, NAMES, "en")[1].forms == ("Ryuichi", "Ryuichi & Ryuji")
 
 
+def test_a_unit_the_game_has_not_named_yet_is_left_out():
+    unnamed = "jp\ttw\ten\tkr\n888_1\t888_1\t888_1|888_2\t888_1\n"
+    assert parse_units("rarity\n4\n", unnamed, "en") == {}
+
+
+def test_an_unnamed_form_ends_the_units_forms():
+    named = "jp\ttw\ten\tkr\n\t\tVoli|Volta|1_3\t\n"
+    assert parse_units("rarity\n4\n", named, "en")[0].forms == ("Voli", "Volta")
+
+
 def test_a_unit_gets_its_rarity_by_code():
     assert parse_units(CAT, NAMES, "jp")[1].rarity is Rarity.UBER_SUPER_RARE
 
