@@ -1,10 +1,11 @@
 import json
 import urllib.error
+from datetime import date
 
 import pytest
 
 from neko import guidedata
-from neko.guidedata import missing_units, parse_guide, resolve_names
+from neko.guidedata import missing_units, parse_guide, read_recently, resolve_names
 
 # The page shape that matters: a preamble full of = characters before the tabber,
 # then one {{CatGuide}} call per region tab.
@@ -88,6 +89,14 @@ def test_an_unreleased_placeholder_is_not_missing():
 
 def test_an_older_unit_the_guide_leaves_out_is_not_missing():
     assert missing_units(_guide(5), [{"id": 3, "name": "Masked Cat"}]) == []
+
+
+def test_a_guide_read_three_days_ago_is_recent():
+    assert read_recently({"fetched": "2026-12-06"}, date(2026, 12, 9))
+
+
+def test_a_guide_read_four_days_ago_is_not_recent():
+    assert not read_recently({"fetched": "2026-12-05"}, date(2026, 12, 9))
 
 
 def _refusals(count):

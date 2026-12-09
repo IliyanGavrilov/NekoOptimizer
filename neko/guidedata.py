@@ -7,7 +7,7 @@ import re
 import time
 import urllib.error
 from collections.abc import Iterable, Mapping
-from datetime import date
+from datetime import date, timedelta
 from functools import cache
 from pathlib import Path
 
@@ -26,6 +26,9 @@ GUIDE_PATH = Path(__file__).parent / "data" / "guide_order.json"
 # The wiki refuses data-centre runners most days. While units are missing from the guide,
 # a refused fetch waits and tries again before giving up.
 _REFUSED_WAIT = 300  # seconds between attempts
+# The wiki lists a new unit some days after its release, so a guide read this recently
+# is as complete as the page; only an older one is worth waiting on the wiki for.
+_FRESH = timedelta(days=3)
 # Unreleased units carry their file name ("730_1", "771-1") until they get one.
 _PLACEHOLDER = re.compile(r"\d+[-_]\d+")
 
@@ -104,6 +107,11 @@ def missing_units(guide: Mapping, records: Iterable[Mapping]) -> list[str]:
         for record in records
         if record["id"] > newest and not _PLACEHOLDER.fullmatch(record["name"])
     ]
+
+
+def read_recently(guide: Mapping, today: date) -> bool:
+    """Whether the committed guide was read from the wiki within the last few days."""
+    return today - date.fromisoformat(guide["fetched"]) <= _FRESH
 
 
 def _wikitext(attempts: int) -> str:
