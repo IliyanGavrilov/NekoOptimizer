@@ -1,12 +1,13 @@
 import urllib.error
+from datetime import date
 
 from django.core.management.base import BaseCommand, CommandError
 
 from neko.bcdata import load_records
-from neko.guidedata import GUIDE_PATH, load_guide, missing_units, refresh
+from neko.guidedata import GUIDE_PATH, load_guide, missing_units, read_recently, refresh
 from neko.region import DEFAULT_REGION
 
-# Attempts while the guide lacks units, five minutes apart; with none missing, one will do.
+# Attempts while the guide lacks units and is days old, five minutes apart; else one will do.
 _PATIENT_ATTEMPTS = 4
 
 
@@ -14,11 +15,13 @@ class Command(BaseCommand):
     help = "Fetch the in-game Cat Guide order per region from the wiki into guide_order.json."
 
     def handle(self, *args, **options):
-        missing = missing_units(load_guide(), load_records(DEFAULT_REGION))
+        guide = load_guide()
+        missing = missing_units(guide, load_records(DEFAULT_REGION))
+        overdue = missing and not read_recently(guide, date.today())
         try:
-            report = refresh(_PATIENT_ATTEMPTS if missing else 1)
+            report = refresh(_PATIENT_ATTEMPTS if overdue else 1)
         except urllib.error.HTTPError as error:
-            if missing:
+            if overdue:
                 raise CommandError(
                     f"The wiki refused every attempt ({error}), and the guide has no place for: "
                     f"{', '.join(missing)}."
@@ -26,7 +29,7 @@ class Command(BaseCommand):
             self.stdout.write(
                 self.style.WARNING(
                     f"The wiki refused the fetch ({error}); "
-                    "the committed guide is complete, so it stays."
+                    f"the guide read on {guide['fetched']} stays."
                 )
             )
             return
