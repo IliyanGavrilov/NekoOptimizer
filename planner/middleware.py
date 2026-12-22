@@ -97,11 +97,12 @@ def profile_scope(get_response):
     The version is in the URL - /jp/, /tw/, /kr/, none for English - so every version's
     pages have addresses of their own to share and to be found by. The prefix is cut off
     before routing and set as the script prefix, so every reverse() and {% url %} stays
-    inside the version. Opening a version's page makes it the profile's; an unprefixed
-    page for someone whose profile is on another version sends them there, so the bare
-    address always comes back to your own version. A first visit to a bare page goes
-    where the browser's language points (browser_region). The page speaks the version's
-    language too, unless the visitor picked another (ui_language)."""
+    inside the version. Opening a version's page shows that version for the request
+    without changing the profile's saved one; the region switcher persists it. An
+    unprefixed page for someone whose profile is on another version sends them there, so
+    the bare address always comes back to your own version. A first visit to a bare page
+    goes where the browser's language points (browser_region). The page speaks the
+    version's language too, unless the visitor picked another (ui_language)."""
 
     def middleware(request):
         url_region, request.path_info = split_region(request.path_info)
@@ -116,8 +117,6 @@ def profile_scope(get_response):
                 patch_vary_headers(response, ("Accept-Language",))
                 return response
             profile.region = url_region
-            if profile.pk:
-                profile.save(update_fields=["region"])
 
         request.region = url_region or profile.region
         base = get_script_prefix()

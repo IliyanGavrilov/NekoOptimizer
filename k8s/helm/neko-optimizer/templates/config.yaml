@@ -10,3 +10,4 @@ data:
   POSTGRES_DB: {{ .Values.postgres.database | quote }}
   POSTGRES_USER: {{ .Values.postgres.user | quote }}
   POSTGRES_HOST: {{ include "neko.name" . }}-postgres
+  K8S_PROBES: "1"

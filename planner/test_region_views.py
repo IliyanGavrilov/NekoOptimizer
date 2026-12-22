@@ -85,10 +85,10 @@ def test_a_version_prefix_picks_that_versions_data(client, profile):
     assert client.get("/jp/unit/info/?name=ネコ").json()["unit_id"] == 1
 
 
-def test_opening_a_versions_page_makes_it_the_profiles(client, profile):
-    client.get("/jp/collection/")
+def test_opening_a_versions_page_shows_it_without_changing_the_profile(client, profile):
+    assert client.get("/jp/collection/").status_code == 200
     profile.refresh_from_db()
-    assert profile.region == "jp"
+    assert profile.region == "en"
 
 
 def test_a_bare_page_sends_you_to_your_own_version(client, profile):
