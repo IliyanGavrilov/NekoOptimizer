@@ -40,6 +40,8 @@ GOOGLE_SITE_VERIFICATION = os.environ.get("GOOGLE_SITE_VERIFICATION", "")
 BING_SITE_VERIFICATION = os.environ.get("BING_SITE_VERIFICATION", "")
 # Vercel Web Analytics' script is served by Vercel itself, so only its deployments load it.
 VERCEL_ANALYTICS = "VERCEL" in os.environ
+# Kubernetes probes check the database; outside a cluster /readyz stays database-free.
+K8S_PROBES = os.environ.get("K8S_PROBES") == "1"
 # The IndexNow key that proves this site may tell Bing and friends which pages changed.
 INDEXNOW_KEY = os.environ.get("INDEXNOW_KEY", "")
 
@@ -128,7 +130,9 @@ if not DEBUG and "DATABASE_URL" not in os.environ:
     raise ImproperlyConfigured("DATABASE_URL must be set when DEBUG is off.")
 DATABASES = {
     "default": dj_database_url.config(
-        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}", conn_max_age=600, conn_health_checks=True
+        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+        conn_max_age=0 if "VERCEL" in os.environ else 600,
+        conn_health_checks="VERCEL" not in os.environ,
     )
 }
 

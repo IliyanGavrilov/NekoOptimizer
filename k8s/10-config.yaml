@@ -18,3 +18,5 @@ data:
   POSTGRES_USER: neko
   # The Service name in front of the database: cluster DNS resolves it to the pod.
   POSTGRES_HOST: postgres
+  # Kubernetes probes may check the database; Vercel leaves this unset.
+  K8S_PROBES: "1"

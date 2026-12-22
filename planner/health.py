@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import DatabaseError, connection
 from django.db.migrations.executor import MigrationExecutor
 from django.http import HttpResponse
@@ -40,6 +41,8 @@ def probes(get_response):
         if request.path == LIVE:
             return _text("ok")
         if request.path == READY:
+            if not settings.K8S_PROBES:
+                return _text("ok")
             try:
                 with connection.cursor() as cursor:
                     cursor.execute("SELECT 1")
